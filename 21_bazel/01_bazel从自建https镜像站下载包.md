@@ -116,7 +116,7 @@ httpd.serve_forever()
 
   ```bash
   # bazel_keytool="$(bazel info java-home)/bin/keytool"
-  # "$bazel_keytool" -printcert -file ./server.crt
+  # "$bazel_keytool" -printcert -file /tmp/server.crt
   # "$bazel_keytool" -printcert -sslserver pkg.targetwebsite.com:443
   ```
 4）**将证书导入`javax.net.ssl.trustStore`指向的信任库**
