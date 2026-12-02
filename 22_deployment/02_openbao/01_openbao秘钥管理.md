@@ -1,6 +1,6 @@
 # openbao秘钥管理
 
-> 说明：本文基于https://bbs.csdn.net/weixin_32736961/article/details/100716912及Deepseek AI整理而来
+> 说明：本文基于https://bbs.csdn.net/weixin_32736961/article/details/100716912 及Deepseek AI整理而来
 
 OpenBao 是一个基于身份的开源机密信息与加密管理系统，它是 HashiCorp Vault 的社区分支，旨在提供一种安全、可审计的方式来集中管理密码、API 密钥、证书等敏感数据。其工作原理的核心是**建立一个以“加密屏障（Barrier）”和“密封/解封（Seal/Unseal）”机制为基石，围绕令牌（Token）和策略（Policy）进行严格访问控制的系统**。\
 
