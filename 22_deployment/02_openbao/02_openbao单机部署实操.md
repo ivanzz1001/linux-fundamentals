@@ -162,23 +162,37 @@ Get "https://127.0.0.1:8200/v1/sys/seal-status": http: server gave HTTP response
   # export BAO_TOKEN='<你的RootToken>'
   # bao login <你的RootToken>
   ```
-   
+---
+  
 ### 3.2 启用 KV Secrets Engine
 
 OpenBao 默认可能没有为你准备好用于存储任意数据的 KV 引擎，需要手动启用。KV 引擎有两个版本，推荐使用 `v2`，因为它支持版本控制、元数据管理等更丰富的功能
 
 **启用 KV v2 引擎（推荐）**：
 
-这会在`secret/`路径下挂载一个 v2 版本的 KV 引擎。
+在`OpenBao`中启用一个 Key/Value 类型的 Secrets Engine，并将其挂载到 `secret/`路径下，同时指定使用 v2 版本:
 
 ```bash
 # bao secrets enable -version=2 -path=secret kv
+# bao secrets list
 ```
 
 执行成功会返回`Success! Enabled the kv secrets engine at: secret/`
 
 > 提示：如果你希望使用更简单的 v1 版本（无版本控制），可以使用`bao secrets enable -version=1 -path=kv kv`。
-   
+
+下面解释一下命令`bao secrets enable -version=2 -path=secret kv`的含义:
+
+|   片段	        |                 含义                       |
+| ------------- | ----------------------------------------- |
+|bao	          |OpenBao 的命令行客户端                        |
+|secrets enable	|子命令：启用一个新的 secrets engine（秘密引擎）  |
+|kv	            |要启用的引擎类型，即 Key/Value 键值存储引擎      |
+|-version=2	    |指定 KV 引擎使用第 2 版                       |
+|-path=secret	  |将这个引擎挂载到 secret/ 这个路径下             |
+
+---
+
 ### 3.3 读写数据
 
 引擎启用后，就可以使用`bao kv`命令族进行读写操作了。`-mount`参数用于指定你刚才启用的引擎路径（这里是 secret）
@@ -215,11 +229,71 @@ OpenBao 默认可能没有为你准备好用于存储任意数据的 KV 引擎�
   # bao kv get -mount=secret -version=1 myapp/database
   ```
 
-## 4. 补充说明
+### 3.4 补充
+除了读写，bao kv 还支持 `list（列出键`）、`delete（删除最新版本）`、`undelete（撤销删除）`、`destroy（永久销毁特定版本）`等子命令，完整用法可以参考 `bao kv -h`。下面列出一些openbao常使用到的命令：
 
-其他操作：除了读写，bao kv 还支持 `list（列出键`）、`delete（删除最新版本）`、`undelete（撤销删除）`、`destroy（永久销毁特定版本）`等子命令，完整用法可以参考 `bao kv -h`。
+>说明: CLI 是最便捷的方式，OpenBao 同样提供了完整的 HTTP API 用于编程式读写。你可以使用 curl 等工具，在请求头中携带`X-Vault-Token: $BAO_TOKEN`来进行操作。
 
-- API 读写：CLI 是最便捷的方式，OpenBao 同样提供了完整的 HTTP API 用于编程式读写。你可以使用 curl 等工具，在请求头中携带`X-Vault-Token: $BAO_TOKEN`来进行操作。
 
-- 安全警告：`Root Token`拥有最高权限，仅建议用于初始配置和测试。在生产环境中，应创建具有精细化策略的普通 Token 或用户来进行日常的读写操作，并妥善保管`Root Token`。
+1）**列出当前 OpenBao 实例中所有已经启用的 Secrets Engine（秘密引擎），以及它们各自挂载的路径**
+   
+```bash
+# bao secrets list
+Path          Type         Accessor              Description
+----          ----         --------              -----------
+cubbyhole/    cubbyhole    cubbyhole_418071c1    per-token private secret storage
+identity/     identity     identity_230a6762     identity store
+secret/       kv           kv_796f79cf           n/a
+sys/          system       system_2eaf27ac       system endpoints used for control, policy and debugging
+```
 
+2） **卸载（禁用）挂载在 ivan_secret/ 路径下的 Secrets Engine，并删除该引擎下的所有数据**
+
+```bash
+# bao secrets disable ivan_secret
+```
+
+3）**列出一个指定路径下的所有键名（Key Names）**
+
+假设你的 KV v2 引擎挂载在`secret/`，且下面有一个应用目录`myapp/`。
+
+- 方式一: 使用`-mount`（推荐，路径更清晰） 
+```bash
+# bao kv list -mount=secret myapp/database
+```
+- 方式二: 不使用`-mount`（组合路径）
+
+```bash
+# bao kv list secret/myapp/database
+```
+
+这里需要注意的一点是：只能“列目录”，不能“列文件”，该命令的输入必须是一个文件夹（目录）路径。如果你对一个具体的“键”（文件）执行 list，它不会返回任何值
+
+4）**获取键值**
+
+```bash
+# bao kv get -mount=secret myapp/database/ 
+======= Secret Path =======
+secret/data/myapp/database
+
+======= Metadata =======
+Key                Value
+---                -----
+created_time       2026-12-03T12:00:14.662743161Z
+custom_metadata    <nil>
+deletion_time      n/a
+destroyed          false
+version            1
+
+====== Data ======
+Key         Value
+---         -----
+password    s3cr3t!
+username    admin
+```
+
+
+
+
+
+   
