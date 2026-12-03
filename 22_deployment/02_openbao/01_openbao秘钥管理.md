@@ -79,6 +79,148 @@ OpenBao 的工作原理可以概括为：通过屏障加密确保静态数据安
 
 ---
 
-## 2. 搭建openbao环境
+## 2. 单机部署实操：从安装到第一次取密钥
 
+### 2.1 环境准备与二进制安装
+我习惯用二进制方式部署，比容器更直观，排查问题也方便。我们到发布页面 https://github.com/openbao/openbao/releases 当前最新的`v2.7.3`来进行安装:
 
+```bash
+# wget https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_amd64.tar.gz
+# mkdir -p openbao-2.7.3
+# tar -zxvf openbao_2.7.3_linux_amd64.tar.gz -C openbao-2.7.3/
+# tree openbao-2.7.3/
+openbao-2.7.3/
+├── bao
+├── CHANGELOG.md
+├── LICENSE
+└── README.md
+
+0 directories, 4 files
+```
+接着将二进制`openbao-2.7.3/bao`复制到/usr/bin目录:
+
+```bash
+# cp openbao-2.7.3/bao /usr/bin/
+# bao --version
+OpenBao v2.7.3 (0439ef5812538733afb277b4445a54706edc1db7), committed 2026-11-19T20:06:41Z
+```
+
+装完之后先别急着启动，写一个最小配置文件。开发模式虽然方便，但数据存在内存里，重启就没了，只适合做实验。生产配置长这样(`/etc/openbao/config.hcl`):
+
+```text
+storage "pebbledb" {
+  path = "/opt/openbao/data/pebbledb"
+}
+ 
+listener "tcp" {
+  address     = "127.0.0.1:8200"
+  tls_disable = true                    # 仅内网测试用，生产必须上 TLS
+}
+ 
+api_addr = "http://127.0.0.1:8200"
+```
+
+### 2.2 初始化与解封的完整流程
+
+配置文件就绪后，启动服务，然后初始化：
+
+```bash
+bao server -config=/etc/openbao/config.hcl &
+
+# 初始化，指定 5 份碎片、3 份可解封
+bao operator init -key-shares=5 -key-threshold=3
+```
+
+初始化会输出 `5个 Unseal Key` 和 `1个 Initial Root Token`。这几行输出务必立刻抄到安全的地方，页面刷新就再也看不到了。我一般会打印出来锁进保险柜，或者录入密码管理器。
+
+接着用其中任意 3 个碎片解封：
+
+```bash
+# bao operator unseal
+Unseal Key (will be hidden): <这里输入第1个碎片>
+
+# bao operator unseal
+Unseal Key (will be hidden): <这里输入第2个碎片>
+
+# # bao operator unseal
+Unseal Key (will be hidden): <这里输入第3个碎片>
+2026-12-03T12:38:11.588+0800 [INFO]  core.cluster-listener.tcp: starting listener: listener_address=127.0.0.1:8201
+2026-12-03T12:38:11.589+0800 [INFO]  core.cluster-listener: serving cluster requests: cluster_listen_address=127.0.0.1:8201
+2026-12-03T12:38:11.592+0800 [INFO]  core: post-unseal setup starting
+2026-12-03T12:38:11.592+0800 [INFO]  core: loaded wrapping token key
+2026-12-03T12:38:11.592+0800 [INFO]  core: successfully setup plugin catalog: plugin-directory=""
+2026-12-03T12:38:11.593+0800 [INFO]  core: reading transactional mount table
+2026-12-03T12:38:11.593+0800 [INFO]  core: successfully mounted: type=system version="v2.7.3+builtin.bao" path=sys/ namespace="ID: root. Path: "
+2026-12-03T12:38:11.593+0800 [INFO]  core: successfully mounted: type=identity version="v2.7.3+builtin.bao" path=identity/ namespace="ID: root. Path: "
+2026-12-03T12:38:11.593+0800 [INFO]  core: successfully mounted: type=cubbyhole version="v2.7.3+builtin.bao" path=cubbyhole/ namespace="ID: root. Path: "
+2026-12-03T12:38:11.594+0800 [INFO]  core: reading transactional auth mount table
+2026-12-03T12:38:11.594+0800 [INFO]  core: successfully mounted: type=token version="v2.7.3+builtin.bao" path=token/ namespace="ID: root. Path: "
+2026-12-03T12:38:11.594+0800 [INFO]  rollback: Starting the rollback manager with 256 workers
+2026-12-03T12:38:11.594+0800 [INFO]  rollback: starting rollback manager
+2026-12-03T12:38:11.594+0800 [INFO]  core: restoring leases
+2026-12-03T12:38:11.595+0800 [INFO]  core: entities restored
+2026-12-03T12:38:11.595+0800 [INFO]  core: groups restored
+2026-12-03T12:38:11.595+0800 [INFO]  core: usage gauge collection is disabled
+2026-12-03T12:38:11.595+0800 [INFO]  expiration: lease restore complete
+2026-12-03T12:38:11.595+0800 [INFO]  core: post-unseal setup complete
+2026-12-03T12:38:11.595+0800 [INFO]  core: vault is unsealed
+Key             Value
+---             -----
+Seal Type       shamir
+Initialized     true
+Sealed          false
+Total Shares    5
+Threshold       3
+Version         2.7.3
+Commit Date     2026-11-19T20:06:41Z
+Storage Type    pebbledb
+Cluster Name    vault-cluster-7aceb856
+Cluster ID      9b0bed32-0e12-f5a9-5c49-683cfc6e49c3
+HA Enabled      false
+
+# bao status          
+```
+解封完成后用`Root Token`登录，第一件事是把`Root Token`收起来，创建日常用的管理令牌。`Root Token`权限太大，长期使用风险极高。
+ 
+#### 2.2.1 碰到的问题
+
+上面由于我们内网测试启用了tls_disable，因此在运行`bao operator`时可能出现如下错误
+```text
+# bao operator init -key-shares=5 -key-threshold=3
+Get "https://127.0.0.1:8200/v1/sys/seal-status": http: server gave HTTP response to HTTPS client
+```
+解决的办法:
+
+- **方式一：设置环境变量（推荐）**
+
+  这是最直接的方法。通过设置`BAO_ADDR`环境变量，让 CLI 在本次会话中默认使用 HTTP 地址。OpenBao 兼容 Vault 的变量，但优先使用`BAO_ADDR`
+
+  ```text
+  export BAO_ADDR='http://127.0.0.1:8200'
+  bao operator init -key-shares=5 -key-threshold=3
+  ```
+  >ps: 也可以使用兼容的`VAULT_ADDR`环境变量，效果相同。
+
+- **方式二：使用 -address 参数**
+
+  如果你不想修改环境变量，可以在每次执行命令时，通过`-address`参数临时指定地址:
+
+  ```bash
+  # bao operator init -address='http://127.0.0.1:8200' -key-shares=5 -key-threshold=3
+  ```
+
+- **方式三：持久化配置**
+
+  为了让后续操作更方便，建议将`export BAO_ADDR='http://127.0.0.1:8200'`这行命令添加到你的 shell 配置文件（如 `~/.bashrc`）中，这样每次登录都会自动生效。
+
+### 2.3 openbao的使用: 数据的读写
+
+上面我们配置了`pebbledb`存储后，它的角色是作为 OpenBao 的底层物理存储引擎，负责将加密后的数据持久化到磁盘。而你日常的读写操作，并不是直接和`PebbleDB`交互，而是通过 OpenBao 提供的 `KV (Key-Value) Secrets Engine` 来进行。PebbleDB 对你的操作是透明的。
+
+整个数据读写的流程，可以看作是 `认证` → `启用引擎` → `读写数据` 三步。
+
+1. **认证**
+   
+2. **启用引擎**
+   
+3. **读写数据**
