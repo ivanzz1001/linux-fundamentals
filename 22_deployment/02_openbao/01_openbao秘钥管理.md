@@ -219,8 +219,77 @@ Get "https://127.0.0.1:8200/v1/sys/seal-status": http: server gave HTTP response
 
 整个数据读写的流程，可以看作是 `认证` → `启用引擎` → `读写数据` 三步。
 
-1. **认证**
+#### 2.3.1 认证与环境准备
+
+在进行任何操作前，你需要确保 CLI 知道如何连接到服务器，并且你已经通过认证.
+
+- **设置服务器地址**
+
+  确保你的 BAO_ADDR 环境变量已正确设置为 HTTP 地址
+  ```bash
+  # export BAO_ADDR='http://127.0.0.1:8200'
+  ```
+
+- **登录获取 Token**
+
+  使用你之前`bao operator init`生成的 Root Token 进行登录。为了安全，建议将其存入环境变量，避免在命令中明文暴露
+  ```bash
+  # export BAO_TOKEN='<你的RootToken>'
+  # bao login <你的RootToken>
+  ```
    
-2. **启用引擎**
+#### 2.3.2 启用 KV Secrets Engine
+
+OpenBao 默认可能没有为你准备好用于存储任意数据的 KV 引擎，需要手动启用。KV 引擎有两个版本，推荐使用 `v2`，因为它支持版本控制、元数据管理等更丰富的功能
+
+**启用 KV v2 引擎（推荐）**：
+
+这会在`secret/`路径下挂载一个 v2 版本的 KV 引擎。
+
+```bash
+# bao secrets enable -version=2 -path=secret kv
+```
+
+执行成功会返回`Success! Enabled the kv secrets engine at: secret/`
+
+> 提示：如果你希望使用更简单的 v1 版本（无版本控制），可以使用`bao secrets enable -version=1 -path=kv kv`。
    
-3. **读写数据**
+3）**读写数据**
+
+引擎启用后，就可以使用`bao kv`命令族进行读写操作了。`-mount`参数用于指定你刚才启用的引擎路径（这里是 secret）
+
+- **写入数据 (Put)**
+
+  `bao kv put`命令用于创建或更新一个机密。你可以一次写入多个键值对:
+
+  ```bash
+  # bao kv put -mount=secret myapp/database username=admin password=s3cr3t!
+  ```
+
+  执行成功会返回类似`Success! Data written to: secret/data/myapp/database`的信息
+
+- **读取数据 (Get)**
+
+  `bao kv get`命令用于读取指定路径下的机密:
+
+  ```bash
+  # bao kv get -mount=secret myapp/database
+  ```
+
+  输出会以表格形式展示你写入的`username`和`password`值。对于 KV v2，还会显示版本、创建时间等元数据。
+
+下面我们再介绍一下其他读取技巧：
+
+- 只获取特定字段：使用`-field`参数可以只输出某个键的值，非常适合脚本调用
+
+  ```bash
+  # bao kv get -mount=secret -field=password myapp/database
+  ```
+
+  这会直接输出`s3cr3t!`，没有多余信息
+
+- 获取特定版本（仅 KV v2）
+
+  ```bash
+  # bao kv get -mount=secret -version=1 myapp/database
+  ```
