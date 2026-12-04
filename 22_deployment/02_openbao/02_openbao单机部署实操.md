@@ -205,6 +205,10 @@ OpenBao 默认可能没有为你准备好用于存储任意数据的 KV 引擎�
 ```
 执行成功会返回类似`Success! Data written to: secret/data/myapp/database`的信息
 
+> 说明：针对secret KV v2引擎，当写入数据时指定`-mount`，那么会在`mount path`和`secret path`之间自动添加上`/data/`
+>
+> 参看: https://openbao.org/docs/commands/kv/put/
+
 2）**读取数据 (Get)**
 
 `bao kv get`命令用于读取指定路径下的机密:
