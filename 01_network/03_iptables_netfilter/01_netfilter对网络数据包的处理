@@ -5,7 +5,8 @@
 
 ## 1. Netfilter包处理路径
 
-```flowchart LR
+```mermaid
+flowchart LR
     A["网卡收到包"] --> B["PREROUTING"]
     B --> C{"路由判断"}
     C -->|目的地是本机| D["INPUT"]
