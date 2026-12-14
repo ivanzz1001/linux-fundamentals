@@ -77,42 +77,42 @@
 
 比如我们有如下看起来很复杂的iptables配置:
 ```bash
-# iptables -L                                                                                                  
-Chain INPUT (policy ACCEPT)
-target     prot opt source               destination         
+# iptables -nvL 
+Chain INPUT (policy ACCEPT 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
 
-Chain FORWARD (policy DROP)
-target     prot opt source               destination         
-DOCKER-USER  all  --  anywhere             anywhere            
-DOCKER-FORWARD  all  --  anywhere             anywhere            
+Chain FORWARD (policy DROP 28 packets, 1680 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+   40  3201 DOCKER-USER  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+   28  1680 DOCKER-FORWARD  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
 
-Chain OUTPUT (policy ACCEPT)
-target     prot opt source               destination         
+Chain OUTPUT (policy ACCEPT 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
 
 Chain DOCKER (1 references)
-target     prot opt source               destination         
-DROP       all  --  anywhere             anywhere            
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 DROP       all  --  !docker0 docker0  0.0.0.0/0            0.0.0.0/0           
 
 Chain DOCKER-BRIDGE (1 references)
-target     prot opt source               destination         
-DOCKER     all  --  anywhere             anywhere            
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 DOCKER     all  --  *      docker0  0.0.0.0/0            0.0.0.0/0           
 
 Chain DOCKER-CT (1 references)
-target     prot opt source               destination         
-ACCEPT     all  --  anywhere             anywhere             ctstate RELATED,ESTABLISHED
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     all  --  *      docker0  0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
 
 Chain DOCKER-FORWARD (1 references)
-target     prot opt source               destination         
-DOCKER-CT  all  --  anywhere             anywhere            
-DOCKER-INTERNAL  all  --  anywhere             anywhere            
-DOCKER-BRIDGE  all  --  anywhere             anywhere            
-ACCEPT     all  --  anywhere             anywhere            
+ pkts bytes target     prot opt in     out     source               destination         
+   28  1680 DOCKER-CT  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+   28  1680 DOCKER-INTERNAL  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+   28  1680 DOCKER-BRIDGE  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+    0     0 ACCEPT     all  --  docker0 *       0.0.0.0/0            0.0.0.0/0           
 
 Chain DOCKER-INTERNAL (1 references)
-target     prot opt source               destination         
+ pkts bytes target     prot opt in     out     source               destination         
 
 Chain DOCKER-USER (1 references)
-target     prot opt source               destination 
+ pkts bytes target     prot opt in     out     source               destination    
 ```
 我们可以按如下的步骤进行阅读:
 
@@ -123,4 +123,55 @@ target     prot opt source               destination
 1. **进入一条链之后怎么读**
 
    每条规则都有匹配条件和命中后的动作。条件没满足就看下一条。比如命中`-j DOCKER-USER`这样的跳转，就进入子链，从头开始看。子链走到末尾或遇到 RETURN，就回到调用它的链，从跳转规则的下一条继续。命中 ACCEPT 或 DROP，就结束本次过滤判断。只有走到内置链末尾时，才应用表头的默认策略，例如 FORWARD (policy DROP)
+
+--- 
+
+## 4. 实操
+
+假设我们有如下3台物理主机：
+
+- 主机A: 10.142.80.17
+- 主机B: 10.106.46.11
+- 主机C: 10.106.46.13
+
+现要在`主机A`上搭建一个LVS(FNat)，对应的VIP是10.142.80.245, 转发端口是80，使得`主机B`可以通过这个LVS向`主机C`发送HTTP请求。 因此我们可以：
+
+### 4.1 LVS(FNat)主机上配SNAT转换(步骤1）
+
+1）**配置原因**
+
+在 LVS FullNAT 模式下配置这条 SNAT 规则，核心原因在于：FullNAT 所需的“源地址转换”（SNAT）功能，并非由 IPVS 内核模块原生提供，而是需要借助`xt_ipvs`这个 iptables 匹配器来“外挂”实现。这条规则就是实现 FullNAT 中“Full”的关键。
+
+- 🧩 **内核的局限：IPVS 原生只支持 DNAT**
+
+  标准的 LVS-NAT 模式，IPVS 内核模块只负责目的地址转换（DNAT），将请求包的目的 IP 从 VIP 改为真实服务器（RS）的 IP。这意味着后端 RS 看到的请求来源仍然是真实客户端的 IP。
+
+  这在某些网络环境下会带来限制，比如要求 LVS 和 RS 在同一 VLAN，或者 RS 的回程流量必须经过 LVS 作为网关。FullNAT 模式正是为了解决这些问题而设计的。
+
+- 🎯 **FullNAT 的目标：同时转换源 IP 和目的 IP**
+
+  FullNAT 模式要求 LVS 在转发请求时，不仅要修改目的 IP（DNAT），还要同时修改源 IP（SNAT），将其替换为 LVS 调度器自己的一个本地地址（Local Address）。
+
+  这样做的好处是，后端 RS 收到的请求看起来都来自 LVS 这台机器，而不再是千差万别的真实客户端。RS 只需要将回程流量发回给 LVS 的这个本地地址即可，不再要求 LVS 和 RS 处于同一网段，也降低了对网络架构的依赖
+
+2）**配置方法**
+
+```bash
+# sysctl -w net.ipv4.vs.conntrack=1
+# iptables -t nat -A POSTROUTING \
+  -m ipvs --vaddr 10.142.80.245 --vport 80 \
+  -j SNAT --to-source 10.142.80.17
+```
+
+### 4.2 设置LVS(FNat)主机上FORWARD防火墙
+
+在上面`如何阅读系统中配置的iptables`一节中，我们看到LVS(FNat)回程流量在`FORWARD`链那里的默认策略是drop，因此我们需要设置一条规则让其通过：
+
+```bash
+# iptables -I DOCKER-USER 1 -i bond0 -o bond0 -p tcp \
+  -m conntrack --ctstate ESTABLISHED --ctdir REPLY \
+  --ctorigsrc 10.106.46.11 --ctorigdst 10.142.80.245 --ctorigdstport 80 \
+  -j ACCEPT
+```
+
 
