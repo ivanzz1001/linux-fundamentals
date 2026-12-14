@@ -71,3 +71,56 @@
 | `OUTPUT`      | 本机生成的包走出站路径    | `raw` → 连接跟踪 → `mangle` → `nat`（DNAT）→ `filter` → `security`   |
 | `POSTROUTING` | 已选出接口，即将从网卡发出 | `mangle` → `nat`（SNAT、MASQUERADE）                                |
 
+---
+
+## 3. 如何阅读系统中配置的iptables
+
+比如我们有如下看起来很复杂的iptables配置:
+```bash
+# iptables -L                                                                                                  
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain FORWARD (policy DROP)
+target     prot opt source               destination         
+DOCKER-USER  all  --  anywhere             anywhere            
+DOCKER-FORWARD  all  --  anywhere             anywhere            
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain DOCKER (1 references)
+target     prot opt source               destination         
+DROP       all  --  anywhere             anywhere            
+
+Chain DOCKER-BRIDGE (1 references)
+target     prot opt source               destination         
+DOCKER     all  --  anywhere             anywhere            
+
+Chain DOCKER-CT (1 references)
+target     prot opt source               destination         
+ACCEPT     all  --  anywhere             anywhere             ctstate RELATED,ESTABLISHED
+
+Chain DOCKER-FORWARD (1 references)
+target     prot opt source               destination         
+DOCKER-CT  all  --  anywhere             anywhere            
+DOCKER-INTERNAL  all  --  anywhere             anywhere            
+DOCKER-BRIDGE  all  --  anywhere             anywhere            
+ACCEPT     all  --  anywhere             anywhere            
+
+Chain DOCKER-INTERNAL (1 references)
+target     prot opt source               destination         
+
+Chain DOCKER-USER (1 references)
+target     prot opt source               destination 
+```
+我们可以按如下的步骤进行阅读:
+
+1. **确定一个包会走哪条链**
+
+   阅读一份iptables规则时，先确定这个数据包会进哪条内置链，再从那条链的第一条规则往下看。
+
+1. **进入一条链之后怎么读**
+
+   每条规则都有匹配条件和命中后的动作。条件没满足就看下一条。比如命中`-j DOCKER-USER`这样的跳转，就进入子链，从头开始看。子链走到末尾或遇到 RETURN，就回到调用它的链，从跳转规则的下一条继续。命中 ACCEPT 或 DROP，就结束本次过滤判断。只有走到内置链末尾时，才应用表头的默认策略，例如 FORWARD (policy DROP)
+
