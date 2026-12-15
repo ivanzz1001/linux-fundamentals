@@ -43,3 +43,25 @@ echo 0 > /proc/sys/net/ipv4/conf/all/arp_announce
 echo 0 > /proc/sys/net/ipv4/conf/bond0/arp_ignore
 echo 0 > /proc/sys/net/ipv4/conf/bond0/arp_announce
 ```
+
+3）**添加VIP**
+
+```bash
+ip addr add 192.168.17.245/26 dev bond0
+
+# 验证
+ip addr show bond0 | grep "192.168.17.245"
+
+# 发送免费ARP，让交换机/其他机器学习VIP的MAC
+ping -c 3 -I bond0 192.168.17.245
+```
+> ps: 如下两条命令有什么区别?
+> - ip addr add 192.168.17.245/26 dev bond0
+> - ip addr add 192.168.17.245/32 dev bond0
+>
+> 区别在于，`/24`还会让 Linux 把`192.168.17.0/24`当作直连网段:
+> |      配置         |                               对路由的影响                             |
+> |------------------|-----------------------------------------------------------------------|
+> |192.168.17.245/32 | 只为`.120`添加本地路由。去`172.31.16.121`怎么走，由已有路由决定              |
+> |192.158.17.245/26 | 除了`.120`的本地路由，通常还会生成`172.31.16.0/24 dev eth0`直连路由。如果访问`.121`命中这条路由，Linux 会直接在 eth0 上 ARP 查询`.121`的 MAC|
+
