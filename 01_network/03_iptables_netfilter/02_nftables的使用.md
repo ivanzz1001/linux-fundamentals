@@ -20,3 +20,9 @@ nftables 的配置围绕三个核心组件展开，理解它们就掌握了 nfta
 |`arp`	     |ARP 协议数据包                         |
 |`bridge`	   |桥接数据包                             |
 |`netdev`	   |数据包进入网络设备后极早的阶段            |
+
+例如：创建一个同时处理`IPv4`和`IPv6`的表
+
+```bash
+# nft add table inet my_filter
+```
