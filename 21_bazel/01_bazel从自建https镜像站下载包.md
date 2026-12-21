@@ -131,4 +131,11 @@ httpd.serve_forever()
 ```
 
 上面`/etc/ssl/certs/java/cacerts`为`javax.net.ssl.trustStore`指向的信任库位置，一般会在`.bazelrc`中启动host jvm时指定。
-   
+
+5）**重启bazel**
+
+Bazel 采用客户端/服务器架构，你每次运行的 bazel 命令只是一个短生命周期的客户端，它会连接到一个后台长期运行的服务器进程来完成实际的构建工作。我们做完上述修改后最好`重启`一次，以使得在bazel服务端生效。
+
+```bash
+# bazel shutdown
+```
