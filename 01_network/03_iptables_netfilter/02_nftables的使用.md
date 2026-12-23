@@ -27,7 +27,73 @@ nftables 的配置围绕三个核心组件展开，理解它们就掌握了 nfta
 # nft add table inet my_filter
 ```
 
-## 2. 实操举例
+### 1.2 链(Chain)
+
+链是表内规则的集合。nftables 的链分为两类：
+
+- **基链 (Base Chain)**
+
+  网络数据包的入口点，必须指定`type`、`hook` 和 `priority`三个关键参数。
+
+  - type：链的功能类型，如 filter（过滤）、nat（地址转换）、route（路由）。
+  - hook：数据包在哪个处理阶段进入此链——input（进入本机）、output（本机发出）、forward（转发）、prerouting（路由前）、postrouting（路由后）。
+  - priority：数值越小，越先执行。同一 hook 上多个链按优先级排序执行。
+  - policy：默认策略，所有规则都不匹配时的动作（accept 或 drop）。
+
+- **常规链 (Regular Chain)**
+
+  没有挂接到任何 hook，本身不处理流量，仅用于被基链通过 jump 指令调用来分组复用规则。
+
+创建一个处理入站流量的过滤基链，默认策略为丢弃:
+
+```bash
+nft 'add chain inet my_filter input { type filter hook input priority 0; policy drop; }'
+```
+>说明: nft 语法中使用了`{}`和 `;` 等特殊字符，在 bash 中执行时务必用单引号包裹，避免 shell 解析干扰
+
+
+
+### 1.3 3. 规则 (Rule)
+
+规则是具体的`匹配条件 + 执行动作`，存在于**链**中。
+
+```bash
+nft add rule inet my_filter input tcp dport 22 accept
+```
+
+这条规则的匹配条件是 tcp dport 22（目标端口 22），动作是 accept（接受）。nftables 的匹配表达式可以组合协议、地址、端口、接口、连接状态等多种字段。
+
+## 2. 常用命令速查
+
+`nft`是管理 nftables 的唯一命令行工具:
+
+|           操作        |	                        命令                        |
+|----------------------|-----------------------------------------------------|
+|查看当前完整规则集       |	`nft list ruleset`                                 |
+|查看指定表              |	`nft list table inet my_filter`                    |
+|列出某条链的规则（带句柄） |	`nft -a list chain inet my_filter input`           |
+|添加规则	             |  `nft add rule inet my_filter input ...`            |
+|在规则前插入	           |  `nft insert rule inet my_filter input ...`         |
+|按句柄删除规则	         |  `nft delete rule inet my_filter input handle <句柄>`|
+|清空某条链	             |  `nft flush chain inet my_filter input`             |
+|删除整个表	             |  `nft delete table inet my_filter`                  |
+|保存当前规则到文件	     |  `nft list ruleset > /etc/nftables.conf`            |
+|从文件加载规则	         |  `nft -f /etc/nftables.conf`                        |
+
+## 3. 与 iptables 的关键差异和优势
+
+|      维度	    |                          iptables	                       |                    nftables                |
+|---------------|----------------------------------------------------------|--------------------------------------------|
+|工具统一性	      | 需要 iptables/ip6tables/arptables/ebtables 多套工具分别管理 | 单一`nft`命令管理所有协议                     |
+|规则匹配数据结构  | 线性链表，规则越多性能越差	                                 |哈希表等高效结构，规则集庞大时优势显著            |
+|IPv4/IPv6 管理	| 需要分别配置两套规则，难以保持一致	                           |inet 表一套规则同时覆盖双栈                     |
+|规则更新	      | 修改规则通常需要重新加载整个规则集	                           |支持原子操作和批量更新，对运行中系统影响极小        |
+|语法	          | 冗长、子命令繁多	                                           |声明式语法，更接近高级语言，可读性强               |
+|集合/映射	      | 无原生支持，需要 ipset 等额外工具	                           |原生支持集合（Set）和映射（Map），匹配效率可达 O(1) |
+
+此外，nftables 还支持`flowtables`（加速转发）、规则追踪调试等高级功能。
+
+## 4. 实操举例
 
 假设我们有一台物理主机: `10.142.80.17`
 
