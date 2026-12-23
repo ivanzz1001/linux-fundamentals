@@ -26,3 +26,7 @@ nftables 的配置围绕三个核心组件展开，理解它们就掌握了 nfta
 ```bash
 # nft add table inet my_filter
 ```
+
+## 2. 实操举例
+
+假设我们
