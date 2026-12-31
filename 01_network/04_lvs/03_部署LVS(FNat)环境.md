@@ -48,6 +48,8 @@ echo 0 > /proc/sys/net/ipv4/conf/bond0/arp_announce
 
 `ip_forward`的主要作用是：开启 Linux 内核的 IPv4 数据包转发功能，让这台主机可以像路由器/网关一样，把收到的数据包转发给其他主机或网络。
 
+> TIPS: net.ipv4.ip_forward 控制的是 Linux 内核标准的**三层路由**转发路径。
+
 1）**具体含义**
 
 Linux 默认`net.ipv4.ip_forward=0`：
