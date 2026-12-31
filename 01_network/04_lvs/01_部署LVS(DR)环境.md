@@ -71,3 +71,12 @@ DR模式在原理上确实不依赖`net.ipv4.ip_forward`这个开关，但是我
    在极少数非标准的 DR 拓扑中（例如 Director 需要兼做网关，或存在跨网段的复杂路由），开启 ip_forward 可能是确保流量可达的保险措施。但对于标准的“Director 与 RealServer 在同一网段”的 DR 部署，这并非必需。
 
 ### 1.3 
+```bash
+ip addr add 192.168.17.245/26 dev bond0
+
+# 验证
+ip addr show bond0 | grep "192.168.17.245"
+
+# 发送免费ARP，让交换机/其他机器学习VIP的MAC
+ping -c 3 -I bond0 192.168.17.245
+```
