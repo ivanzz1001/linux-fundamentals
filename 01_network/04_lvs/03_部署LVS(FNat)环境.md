@@ -72,5 +72,51 @@ ping -c 3 -I bond0 192.168.17.245
 ### 1.4 配置IPVS
 
 ```bash
+# 清空
+ipvsadm -C
 
+# 虚拟服务
+ipvsadm -A -t 192.168.17.245:80 -s wrr
+
+# Real Server（-m = Masquerading = NAT 模式）
+ipvsadm -a -t 192.168.17.245:80 -r 192.168.17.95:80 -m -w 1
+ipvsadm -a -t 192.168.17.245:80 -r 192.168.17.96:80 -m -w 1
+ipvsadm -a -t 192.168.17.245:80 -r 192.168.17.97:80 -m -w 1
+
+# 查看
+ipvsadm -L -n 
 ```
+预期输出如下:
+```text
+Prot LocalAddress:Port Scheduler Flags
+  -> RemoteAddress:Port         Forward Weight ActiveConn InActConn
+TCP  192.168.17.245:80 wrr
+  -> 192.168.17.95:80            Masq    1      0          0
+  -> 192.168.17.96:80            Masq    1      0          0
+  -> 192.168.17.97:80            Masq    1      0          0
+```
+
+### 1.5 配置 SNAT（FNAT 的关键）
+
+```bash
+# 方式一：精确匹配 IPVS 处理的包
+sysctl -w net.ipv4.vs.conntrack=1
+iptables -t nat -A POSTROUTING \
+  -m ipvs --vaddr 192.168.17.245 --vport 80 \
+  -j SNAT --to-source 192.168.17.99
+
+# 方式二（备选）：如果 xt_ipvs 匹配不生效，用显式规则
+iptables -t nat -A POSTROUTING -d 192.168.17.95 -p tcp --dport 80 -j SNAT --to-source 192.168.17.99
+iptables -t nat -A POSTROUTING -d 192.168.17.96 -p tcp --dport 80 -j SNAT --to-source 192.168.17.99
+iptables -t nat -A POSTROUTING -d 192.168.17.97 -p tcp --dport 80 -j SNAT --to-source 192.168.17.99
+
+# 方式三(备选)
+iptables -t nat -A POSTROUTING -j MASQUERADE                      // 不建议直接这样用
+iptables -t nat -A POSTROUTING -s 192.168.17.0/26 -j MASQUERADE   // 仅对 /26 网段的流量做伪装（替换成你的真实内网段）
+
+# 查看
+iptables -t nat -L POSTROUTING -n -v
+```
+
+**SNAT 作用：** Real Server 收到的连接来源是 `192.168.17.99`（而非客户端 IP），因此回复会送回 LVS，再由 LVS 反向 NAT 给客户端。
+
