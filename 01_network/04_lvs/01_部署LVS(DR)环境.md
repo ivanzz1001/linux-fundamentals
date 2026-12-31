@@ -100,11 +100,84 @@ ipvsadm -L -n
 预期输出：
 
 ```text
-# IP Virtual Server version 1.2.1 (size=4096)
-# Prot LocalAddress:Port Scheduler Flags
-#   -> RemoteAddress:Port           Forward Weight ActiveConn InActConn
-# TCP  172.31.16.120:80 wrr
-#   -> 172.31.16.95:80              Route   1      0          0
-#   -> 172.31.16.96:80              Route   1      0          0
-#   -> 172.31.16.97:80              Route   1      0          0
+IP Virtual Server version 1.2.1 (size=4096)
+Prot LocalAddress:Port Scheduler Flags
+  -> RemoteAddress:Port           Forward Weight ActiveConn InActConn
+ TCP  192.168.17.245:80 wrr
+   -> 192.168.17.95:80              Route   1      0          0
+   -> 192.168.17.96:80              Route   1      0          0
+   -> 192.168.17.97:80              Route   1      0          0
+```
+
+
+## 2. RealServer配置(3台)
+
+### 2.1 配置 ARP 抑制参数
+
+```bash
+# 3 台 RealServer 都执行
+
+cat >> /etc/sysctl.conf << 'EOF'
+# LVS DR - ARP 抑制
+net.ipv4.conf.all.arp_ignore = 1
+net.ipv4.conf.all.arp_announce = 2
+net.ipv4.conf.lo.arp_ignore = 1
+net.ipv4.conf.lo.arp_announce = 2
+EOF
+
+sysctl -p
+
+# 验证
+sysctl net.ipv4.conf.all.arp_ignore
+sysctl net.ipv4.conf.all.arp_announce
+```
+
+**参数说明**：
+- `arp_ignore = 1`：只响应目标 IP 是入接口本地地址的 ARP 请求
+- `arp_announce = 2`：始终使用最佳本地地址进行 ARP 通告
+
+
+### 2.2 在 lo 接口绑定 VIP
+
+```bash
+# 3 台 RealServer 都执行
+ip addr 192.168.17.245/32 dev lo
+
+# 验证
+ip addr show lo | grep 192.168.17.245
+```
+
+> **原理**：将 VIP 以 `/32` 掩码绑定到 lo 接口，配合 ARP 抑制，RealServer 可以处理发往 VIP 的包但不会对外通告 VIP。
+  
+### 2.3 (可选）添加回环路由
+确保发往 VIP 的本地流量走 lo 接口：
+```bash
+# 3 台 RealServer 都执行
+ip route add 192.168.17.245/32 dev lo
+```
+
+
+## 3. 验证与测试
+
+### 3.1 从 Director 检查连接
+```bash
+# Director 上执行
+# 查看 LVS 连接统计
+watch -n 1 'ipvsadm -Ln --stats'
+
+# 查看当前连接表
+ipvsadm -Lnc
+```
+
+### 3.2 ARP 验证
+确认只有 Director 响应 VIP 的 ARP 请求：
+
+```bash
+# 从同网段其他机器执行
+arping -I bond0 192.168.17.245
+# 应该只有 Director 的 MAC 地址回复，RealServer 不应回复
+
+# 或者检查各机器的 ARP 表
+arp -a | grep 192.168.17.245
+# 应该指向 Director 的 MAC 地址
 ```
