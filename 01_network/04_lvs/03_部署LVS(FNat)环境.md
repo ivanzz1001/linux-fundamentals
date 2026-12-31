@@ -161,3 +161,16 @@ iptables -t nat -L POSTROUTING -n -v
 
 **SNAT 作用：** Real Server 收到的连接来源是 `192.168.17.99`（而非客户端 IP），因此回复会送回 LVS，再由 LVS 反向 NAT 给客户端。
 
+## 2 RealServer节点配置
+
+RealServer节点不需要进行特别的配置。
+
+## 3. 测试验证
+
+```bash
+# 查看LVS连接统计
+watch -n 1 'ipvsadm -Ln --stats'
+
+# 查看当前连接表
+ipvsadm -Lnc
+```
