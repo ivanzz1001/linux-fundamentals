@@ -13,4 +13,15 @@ Real Server 3    192.168.17.97                80
 调度算法          WRR
 ```
 
-## 1. Director
+## 1. Director节点配置
+
+### 1.1 安装 ipvsadm
+
+```bash
+# Director 上执行
+yum install -y ipvsadm                # CentOS/RHEL 7
+# 或
+dnf install -y ipvsadm                # CentOS/RHEL 8+/Fedora
+# 或
+apt-get install -y ipvsadm            # Debian/Ubuntu
+```
