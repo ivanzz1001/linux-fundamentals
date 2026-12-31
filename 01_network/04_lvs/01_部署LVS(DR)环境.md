@@ -93,6 +93,18 @@ ipvsadm -A -t 192.168.17.245:80 -s wrr
 ipvsadm -a -t 192.168.17.245:80 -r 192.168.17.95:80 -g -w 1
 ipvsadm -a -t 192.168.17.245:80 -r 192.168.17.96:80 -g -w 1
 ipvsadm -a -t 192.168.17.245:80 -r 192.168.17.97:80 -g -w 1
-```
 
-验证：
+# 3. 查看
+ipvsadm -L -n
+```
+预期输出：
+
+```text
+# IP Virtual Server version 1.2.1 (size=4096)
+# Prot LocalAddress:Port Scheduler Flags
+#   -> RemoteAddress:Port           Forward Weight ActiveConn InActConn
+# TCP  172.31.16.120:80 wrr
+#   -> 172.31.16.95:80              Route   1      0          0
+#   -> 172.31.16.96:80              Route   1      0          0
+#   -> 172.31.16.97:80              Route   1      0          0
+```
